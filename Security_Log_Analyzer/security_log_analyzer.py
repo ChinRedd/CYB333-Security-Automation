@@ -9,42 +9,61 @@ THRESHOLD = 3
 
 
 def analyze_logs():
-    """Analyze sample authentication logs."""
+    """Analyze authentication logs for repeated failed logins."""
     failures = Counter()
+    total_entries = 0
+    invalid_entries = 0
 
-    if not LOG_FILE.exists():
-        print("Log file not found!")
-        return
+    try:
+        with LOG_FILE.open("r", encoding="utf-8") as file:
+            for line in file:
+                total_entries += 1
 
-    with LOG_FILE.open("r", encoding="utf-8") as file:
-        for line in file:
-            match = re.search(
-                r"username=(\S+)\s+ip=(\S+)\s+status=(FAILED|SUCCESS)",
-                line
-            )
+                match = re.search(
+                    r"username=(\S+)\s+ip=(\S+)\s+status=(FAILED|SUCCESS)",
+                    line
+                )
 
-            if match:
+                if not match:
+                    invalid_entries += 1
+                    continue
+
                 username, ip, status = match.groups()
 
                 if status == "FAILED":
                     failures[ip] += 1
 
+    except OSError as error:
+        print(f"Error reading log file: {error}")
+        return
+
+    total_failures = sum(failures.values())
+    alerts = sum(count >= THRESHOLD for count in failures.values())
+
     print("\nSECURITY LOG ANALYSIS")
     print("---------------------")
+    print(f"Total log entries: {total_entries}")
+    print(f"Failed login attempts: {total_failures}")
+    print(f"IP addresses flagged: {alerts}")
+    print(f"Invalid entries: {invalid_entries}")
 
-    for ip, count in failures.items():
-        if count >= THRESHOLD:
-            print(f"ALERT: {ip} had {count} failed attempts")
+    for ip, count in sorted(failures.items()):
+        status = "ALERT" if count >= THRESHOLD else "Normal"
+        print(f"{ip}: {count} failed attempts - {status}")
 
-    with REPORT_FILE.open("w", newline="", encoding="utf-8") as file:
-        writer = csv.writer(file)
-        writer.writerow(["IP Address", "Failed Attempts", "Status"])
+    try:
+        with REPORT_FILE.open("w", newline="", encoding="utf-8") as file:
+            writer = csv.writer(file)
+            writer.writerow(["IP Address", "Failed Attempts", "Status"])
 
-        for ip, count in failures.items():
-            status = "ALERT" if count >= THRESHOLD else "Normal"
-            writer.writerow([ip, count, status])
+            for ip, count in sorted(failures.items()):
+                status = "ALERT" if count >= THRESHOLD else "Normal"
+                writer.writerow([ip, count, status])
 
-    print(f"\nReport saved to: {REPORT_FILE}")
+        print(f"\nReport saved to: {REPORT_FILE}")
+
+    except OSError as error:
+        print(f"Error saving report: {error}")
 
 
 if __name__ == "__main__":
